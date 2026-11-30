@@ -11,6 +11,7 @@ import {
 } from "./file-types/json.js";
 import { resolveSourceFiles, getOutputPath } from "./files.js";
 import { computeTranslationPrBranchName } from "./helpers.js";
+import { fixElisionBeforeIcuSyntax } from "./icu.js";
 import { createPullRequest } from "./github.js";
 import {
   DEFAULT_TRANSLATION_TIMEOUT_SECONDS,
@@ -200,7 +201,11 @@ async function main(): Promise<void> {
             { cause: err }
           );
         }
-        const translatedObj = applyTranslations(obj, paths, translated);
+        const translatedObj = applyTranslations(
+          obj,
+          paths,
+          translated.map(fixElisionBeforeIcuSyntax)
+        );
         const outPath = getOutputPath(
           relativePath,
           lang,
