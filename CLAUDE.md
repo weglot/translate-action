@@ -23,6 +23,7 @@ src/
   settings.ts       Weglot API call (fetch project settings / languages)
   files.ts          glob resolution, output path computation
   helpers.ts        branch name hashing, misc utilities
+  icu.ts            ICU MessageFormat post-processing of translated strings
   github.ts         git operations + GitHub API (PR create/update, comments)
   constants.ts      shared constants (e.g. UPDATE_COMMENT_TRIGGER)
   file-types/
