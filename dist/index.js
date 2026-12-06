@@ -43221,13 +43221,15 @@ async function resolveSourceFiles(sourcePath, workspace) {
 /**
  * Directory (relative to the workspace) that a source-path glob starts from:
  * the segments before the first glob pattern, or the parent dir of a literal path.
+ * A brace group can contain separators ({a/b,c}), so the root also stops at the
+ * first segment with a brace in it.
  */
 function getSourceRoot(sourcePath, workspace) {
     const pattern = path.isAbsolute(sourcePath)
         ? path.relative(workspace, sourcePath)
         : path.normalize(sourcePath);
     const segments = pattern.split(path.sep).filter(s => s && s !== ".");
-    const firstMagic = segments.findIndex(seg => je(seg, { magicalBraces: true }));
+    const firstMagic = segments.findIndex(seg => /[{}]/.test(seg) || je(seg, { magicalBraces: true }));
     return (firstMagic === -1 ? segments.slice(0, -1) : segments.slice(0, firstMagic)).join(path.sep);
 }
 function getOutputPath(sourceRelativePath, targetLang, sourceLang, outputDir, workspace, sourceRoot) {

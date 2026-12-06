@@ -81,6 +81,35 @@ describe("getOutputPath", () => {
     expect(getSourceRoot("strings.json", workspace)).toBe("");
   });
 
+  it("stops the source root at a brace group that contains a separator", () => {
+    expect(getSourceRoot("{a/b,c}/*.json", workspace)).toBe("");
+    expect(getSourceRoot("locales/{en,admin/en}/*.json", workspace)).toBe(
+      "locales"
+    );
+    expect(getSourceRoot("locales/en/{a,b}.json", workspace)).toBe(
+      path.join("locales", "en")
+    );
+    const root = getSourceRoot("locales/{en,admin/en}/*.json", workspace);
+    const a = getOutputPath(
+      "locales/en/common.json",
+      "fr",
+      "en",
+      "dist",
+      workspace,
+      root
+    );
+    const b = getOutputPath(
+      "locales/admin/en/common.json",
+      "fr",
+      "en",
+      "dist",
+      workspace,
+      root
+    );
+    expect(a).toBe(path.join(workspace, "dist", "fr", "common.json"));
+    expect(b).toBe(path.join(workspace, "dist", "admin", "fr", "common.json"));
+  });
+
   it("does not duplicate directory when output_dir matches source dirname", () => {
     const out = getOutputPath(
       "messages/fr.json",
