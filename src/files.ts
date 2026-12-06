@@ -1,5 +1,5 @@
 import path from "path";
-import { glob } from "glob";
+import { glob, hasMagic } from "glob";
 
 export function assertWithinWorkspace(
   workspace: string,
@@ -29,12 +29,30 @@ export async function resolveSourceFiles(
   return files.sort();
 }
 
+/**
+ * Directory (relative to the workspace) that a source-path glob starts from:
+ * the segments before the first glob pattern, or the parent dir of a literal path.
+ */
+export function getSourceRoot(sourcePath: string, workspace: string): string {
+  const pattern = path.isAbsolute(sourcePath)
+    ? path.relative(workspace, sourcePath)
+    : path.normalize(sourcePath);
+  const segments = pattern.split(path.sep).filter(s => s && s !== ".");
+  const firstMagic = segments.findIndex(seg =>
+    hasMagic(seg, { magicalBraces: true })
+  );
+  return (
+    firstMagic === -1 ? segments.slice(0, -1) : segments.slice(0, firstMagic)
+  ).join(path.sep);
+}
+
 export function getOutputPath(
   sourceRelativePath: string,
   targetLang: string,
   sourceLang: string,
   outputDir: string,
-  workspace: string
+  workspace: string,
+  sourceRoot?: string
 ): string {
   const segments = sourceRelativePath.split(path.sep);
   const newSegments = segments.map(seg => {
@@ -70,8 +88,56 @@ export function getOutputPath(
   const newRelative = finalSegments.join(path.sep);
   const base = outputDir ? path.join(workspace, outputDir) : workspace;
   assertWithinWorkspace(workspace, base);
-  const relativeToBase = outputDir ? path.basename(newRelative) : newRelative;
+  let relativeToBase = newRelative;
+  if (outputDir) {
+    // Drop the directories above the source root, but never the segment that
+    // carries the language: otherwise locales/en/common.json would be written
+    // to <output-dir>/common.json for every target language.
+    const rootDepth =
+      sourceRoot === undefined
+        ? segments.length - 1
+        : sourceRoot.split(path.sep).filter(s => s && s !== ".").length;
+    const langIndex = newSegments.findIndex((seg, i) => seg !== segments[i]);
+    const start = Math.min(
+      rootDepth,
+      langIndex === -1 ? rootDepth : langIndex,
+      finalSegments.length - 1
+    );
+    relativeToBase = finalSegments.slice(start).join(path.sep);
+  }
   const result = path.join(base, relativeToBase);
   assertWithinWorkspace(workspace, result);
   return result;
+}
+
+export interface PlannedOutput {
+  source: string;
+  lang: string;
+  outPath: string;
+}
+
+/**
+ * Throws if two (source file, target language) pairs would be written to the
+ * same output path, which would otherwise overwrite one translation with
+ * another without any warning.
+ */
+export function assertNoOutputCollisions(
+  outputs: PlannedOutput[],
+  workspace: string
+): void {
+  const seen = new Map<string, PlannedOutput>();
+  for (const output of outputs) {
+    const previous = seen.get(output.outPath);
+    if (previous) {
+      throw new Error(
+        `Two translations would be written to the same file ` +
+          `"${path.relative(workspace, output.outPath)}": ` +
+          `${previous.source} -> ${previous.lang} and ` +
+          `${output.source} -> ${output.lang}. ` +
+          `Change source-path or output-dir so each file and language ` +
+          `gets its own output path.`
+      );
+    }
+    seen.set(output.outPath, output);
+  }
 }

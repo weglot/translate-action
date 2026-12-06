@@ -9,7 +9,12 @@ import {
   readJson,
   writeJson,
 } from "./file-types/json.js";
-import { resolveSourceFiles, getOutputPath } from "./files.js";
+import {
+  assertNoOutputCollisions,
+  getOutputPath,
+  getSourceRoot,
+  resolveSourceFiles,
+} from "./files.js";
 import { computeTranslationPrBranchName } from "./helpers.js";
 import { fixElisionBeforeIcuSyntax } from "./icu.js";
 import { createPullRequest } from "./github.js";
@@ -160,6 +165,29 @@ async function main(): Promise<void> {
     }
     core.info(`Found ${sourceFiles.length} source file(s).`);
 
+    // Work out every output path before translating anything, so a layout
+    // where two files or languages map to the same output fails up front
+    // instead of silently overwriting one translation with another.
+    const sourceRoot = getSourceRoot(sourcePath, workspace);
+    const plannedOutputs = sourceFiles
+      .map(file => path.relative(workspace, file))
+      .filter(relativePath => relativePath.endsWith(".json"))
+      .flatMap(relativePath =>
+        targetLanguages.map(lang => ({
+          source: relativePath,
+          lang,
+          outPath: getOutputPath(
+            relativePath,
+            lang,
+            language_from,
+            outputDir,
+            workspace,
+            sourceRoot
+          ),
+        }))
+      );
+    assertNoOutputCollisions(plannedOutputs, workspace);
+
     const requestUrl =
       process.env.GITHUB_SERVER_URL && process.env.GITHUB_REPOSITORY
         ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}`
@@ -211,7 +239,8 @@ async function main(): Promise<void> {
           lang,
           language_from,
           outputDir,
-          workspace
+          workspace,
+          sourceRoot
         );
         await writeJson(workspace, outPath, translatedObj);
         writtenPaths.push(outPath);

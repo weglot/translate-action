@@ -43218,7 +43218,19 @@ async function resolveSourceFiles(sourcePath, workspace) {
     }
     return files.sort();
 }
-function getOutputPath(sourceRelativePath, targetLang, sourceLang, outputDir, workspace) {
+/**
+ * Directory (relative to the workspace) that a source-path glob starts from:
+ * the segments before the first glob pattern, or the parent dir of a literal path.
+ */
+function getSourceRoot(sourcePath, workspace) {
+    const pattern = path.isAbsolute(sourcePath)
+        ? path.relative(workspace, sourcePath)
+        : path.normalize(sourcePath);
+    const segments = pattern.split(path.sep).filter(s => s && s !== ".");
+    const firstMagic = segments.findIndex(seg => je(seg, { magicalBraces: true }));
+    return (firstMagic === -1 ? segments.slice(0, -1) : segments.slice(0, firstMagic)).join(path.sep);
+}
+function getOutputPath(sourceRelativePath, targetLang, sourceLang, outputDir, workspace, sourceRoot) {
     const segments = sourceRelativePath.split(path.sep);
     const newSegments = segments.map(seg => {
         if (seg === sourceLang) {
@@ -43250,10 +43262,41 @@ function getOutputPath(sourceRelativePath, targetLang, sourceLang, outputDir, wo
     const newRelative = finalSegments.join(path.sep);
     const base = outputDir ? path.join(workspace, outputDir) : workspace;
     assertWithinWorkspace(workspace, base);
-    const relativeToBase = outputDir ? path.basename(newRelative) : newRelative;
+    let relativeToBase = newRelative;
+    if (outputDir) {
+        // Drop the directories above the source root, but never the segment that
+        // carries the language: otherwise locales/en/common.json would be written
+        // to <output-dir>/common.json for every target language.
+        const rootDepth = sourceRoot === undefined
+            ? segments.length - 1
+            : sourceRoot.split(path.sep).filter(s => s && s !== ".").length;
+        const langIndex = newSegments.findIndex((seg, i) => seg !== segments[i]);
+        const start = Math.min(rootDepth, langIndex === -1 ? rootDepth : langIndex, finalSegments.length - 1);
+        relativeToBase = finalSegments.slice(start).join(path.sep);
+    }
     const result = path.join(base, relativeToBase);
     assertWithinWorkspace(workspace, result);
     return result;
+}
+/**
+ * Throws if two (source file, target language) pairs would be written to the
+ * same output path, which would otherwise overwrite one translation with
+ * another without any warning.
+ */
+function assertNoOutputCollisions(outputs, workspace) {
+    const seen = new Map();
+    for (const output of outputs) {
+        const previous = seen.get(output.outPath);
+        if (previous) {
+            throw new Error(`Two translations would be written to the same file ` +
+                `"${path.relative(workspace, output.outPath)}": ` +
+                `${previous.source} -> ${previous.lang} and ` +
+                `${output.source} -> ${output.lang}. ` +
+                `Change source-path or output-dir so each file and language ` +
+                `gets its own output path.`);
+        }
+        seen.set(output.outPath, output);
+    }
 }
 
 function extractLeafStrings(obj, pathSegments = []) {
@@ -43596,6 +43639,19 @@ async function main() {
             return;
         }
         info(`Found ${sourceFiles.length} source file(s).`);
+        // Work out every output path before translating anything, so a layout
+        // where two files or languages map to the same output fails up front
+        // instead of silently overwriting one translation with another.
+        const sourceRoot = getSourceRoot(sourcePath, workspace);
+        const plannedOutputs = sourceFiles
+            .map(file => path.relative(workspace, file))
+            .filter(relativePath => relativePath.endsWith(".json"))
+            .flatMap(relativePath => targetLanguages.map(lang => ({
+            source: relativePath,
+            lang,
+            outPath: getOutputPath(relativePath, lang, language_from, outputDir, workspace, sourceRoot),
+        })));
+        assertNoOutputCollisions(plannedOutputs, workspace);
         const requestUrl = process.env.GITHUB_SERVER_URL && process.env.GITHUB_REPOSITORY
             ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}`
             : "https://github.com";
@@ -43632,7 +43688,7 @@ async function main() {
                     throw new Error(`Translating ${relativePath} -> ${lang}: ${message}`, { cause: err });
                 }
                 const translatedObj = applyTranslations(obj, paths, translated.map(fixElisionBeforeIcuSyntax));
-                const outPath = getOutputPath(relativePath, lang, language_from, outputDir, workspace);
+                const outPath = getOutputPath(relativePath, lang, language_from, outputDir, workspace, sourceRoot);
                 await writeJson(workspace, outPath, translatedObj);
                 writtenPaths.push(outPath);
             }
