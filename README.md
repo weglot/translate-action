@@ -132,7 +132,7 @@ jobs:
 |-------|----------|---------|-------------|
 | `api-key` | Yes | - | API key of your Weglot 2.0 project. |
 | `source-path` | Yes | - | Path or glob to source file(s), e.g. `locales/en.json` or `locales/**/*.json`. |
-| `output-dir` | No | (same as source) | Directory for translated files. |
+| `output-dir` | No | (same as source) | Directory for translated files. The path below where the `source-path` glob starts is kept, including the language folder, so `locales/**/*.json` with `output-dir: dist/locales` writes `locales/en/common.json` as `dist/locales/fr/common.json`. The action fails before translating if two files would be written to the same path. |
 | `output-mode` | No | `files` | `files` = write to disk; `pr` = push to deterministic branch `translations/<hash>` and open or update one PR per stream (see above). |
 | `languages` | No | (from project) | Comma-separated target language codes (e.g. `fr,de`). If empty, uses all **enabled** languages from your Weglot project. |
 | `translation-timeout` | No | `300` | Max seconds to wait for queued LLM translations before failing. Weglot v2 translates via LLM, which is queued, so first runs may wait a little. Already-translated strings are cached, so a re-run (or the scheduled sync) resumes any leftover work. |
